@@ -1,17 +1,18 @@
-"""EpexPredictor API Client."""
+"""EPEX Predictor API Client."""
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 import logging
 from typing import List, Optional
 
 import aiohttp
 
-from ...common import Marketprice, compress_marketdata
+from ...common import Marketprice
 from ...const import UOM_EUR_PER_KWH
 
 _LOGGER = logging.getLogger(__name__)
 
-class EpexPreditorMarketprice(Marketprice):
+
+class EpexPredictorMarketprice(Marketprice):
     """Marketprice class for EPEX Predictor."""
 
     def __init__(
@@ -21,7 +22,7 @@ class EpexPreditorMarketprice(Marketprice):
         known_until: Optional[datetime] = None,
     ):
         self._start_time = datetime.fromisoformat(
-            data["startAT"].replace("Z", "+00:00")
+            data["startsAt"].replace("Z", "+00:00")
         )
 
         self._end_time = end_time
@@ -32,30 +33,31 @@ class EpexPreditorMarketprice(Marketprice):
 
         self._unit = UOM_EUR_PER_KWH
 
-        # Additional forecast metadata
+        # Forecast classification
         self._is_forecast = (
-            known_until is not None
-            and self._start_time > known_until
+            None if known_until is None
+            else self._start_time > known_until
         )
-      
+
+
 class EpexPredictor:
     """EPEX Predictor market price provider."""
 
     URL = "https://epexpredictor.batzill.com/prices"
-  
+
     MARKET_AREAS = (
         "DE", "AT", "BE", "FR", "NL",
         "SE1", "SE2", "SE3", "SE4",
         "DK1", "DK2", "ES", "PT",
     )
 
-    SUPPORTED_DURATIONS = (15)
+    SUPPORTED_DURATIONS = (15,)
 
     def __init__(
         self,
         market_area: str,
         duration: int,
-        session: aiottp.ClientSession,
+        session: aiohttp.ClientSession,
     ):
         market_area = market_area.upper()
 
@@ -81,7 +83,7 @@ class EpexPredictor:
 
     @property
     def market_area(self) -> str:
-        return self._market_areay
+        return self._market_area
 
     @property
     def duration(self) -> int:
@@ -114,64 +116,67 @@ class EpexPredictor:
             known_until,
         )
 
-        if self._duration > 15:
-            marketdata = compress_marketdata(
-                marketdata,
-                self._duration,
-            )
-
         self._marketdata = marketdata
         self._known_until = known_until
 
-      async def _fetch_data(self):
-          """Retrieve data from EPEX Predictor."""
+        _LOGGER.debug(
+            "EPEX Predictor: Retrieved %d price intervals "
+            "for region %s, known until %s",
+            len(marketdata),
+            self._market_area,
+            known_until,
+        )
 
-          params = {
-              "region": self._market_area,
-              "unit": "EUR_PER_KWH",
-              "timezone": "UTC",
-          }
+    async def _fetch_data(self):
+        """Retrieve data from EPEX Predictor."""
 
-          async with self._session.get(
-              self.URL,
-              params=params,
-          ) as resp:
-              resp.raise_for_status()
-              return await resp.json()
-            
-      def _extract_marketdata(
-          self,
-          data: list,
-          known_until: Optional[datetime],
-      ) -> List"""Convert API entries to Marketprice objects."""
+        params = {
+            "region": self._market_area,
+            "unit": "EUR_PER_KWH",
+            "timezone": "UTC",
+        }
 
-          entries = []
+        async with self._session.get(
+            self.URL,
+            params=params,
+        ) as resp:
+            resp.raise_for_status()
+            return await resp.json()
 
-          # Sort by start time
-          sorted_data = sorted(
-              data,
-              key=lambda item: item["startsAt"],
-          )
+    def _extract_marketdata(
+        self,
+        data: list,
+        known_until: Optional[datetime],
+    ) -> List"""Convert API entries to Marketprice objects."""
 
-          for index, entry in enumerate(sorted_data):
+        entries = []
 
-              start_time = datetime.fromisoformat(
-                  entry["startsAt"].replace("Z", "+00:00")
-              )
+        sorted_data = sorted(
+            data,
+            key=lambda item: item["startsAt"],
+        )
 
-              # Determine end time
-              if index + 1 < len(sorted_data):
-                  end_time = datetime.fromisoformat(
-                      sorted_data[index + 1]["startsAt"].replace("Z", "+00:00")
-                  )
-              else:
-                  end_time = start_time + timedelta(minutes=15)
+        for index, entry in enumerate(sorted_data):
 
-              entries.append(
-                  EpexPredictorMarketPrice(
-                      entry,
-                      end_time,
-                      known_until,
-                  )
-              )
-          return entries
+            start_time = datetime.fromisoformat(
+                entry["startsAt"].replace("Z", "+00:00")
+            )
+
+            if index + 1 < len(sorted_data):
+                end_time = datetime.fromisoformat(
+                    sorted_data[index + 1]["startsAt"].replace(
+                        "Z", "+00:00"
+                    )
+                )
+            else:
+                end_time = start_time + timedelta(minutes=15)
+
+            entries.append(
+                EpexPredictorMarketprice(
+                    entry,
+                    end_time,
+                    known_until,
+                )
+            )
+
+        return entries
