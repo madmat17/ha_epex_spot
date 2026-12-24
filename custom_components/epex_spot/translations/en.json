@@ -10,6 +10,13 @@
           "source": "Select data source"
         }
       },
+      "epexpredictor_url": {
+        "title": "EpexPredictor Server",
+        "description": "Enter the base URL of the EpexPredictor server. Default: {hint}",
+        "data": {
+          "server_url": "Server URL"
+        }
+      },
       "market_area": {
         "data": {
           "market_area": "Select market area",
