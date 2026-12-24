@@ -13,6 +13,7 @@ from .const import (
     ATTR_BUY_VOLUME_MWH,
     ATTR_DATA,
     ATTR_END_TIME,
+    ATTR_IS_FORECAST,
     ATTR_QUANTILE,
     ATTR_RANK,
     ATTR_SELL_VOLUME_MWH,
@@ -24,6 +25,19 @@ from .const import (
 from . import EpexSpotEntity, EpexSpotDataUpdateCoordinator as DataUpdateCoordinator
 
 _LOGGER = logging.getLogger(__name__)
+
+def _build_forecast_attrs(e, localized_attr_name, price_value=None):
+    """Build attribute dict for a market price entry, including is_forecast."""
+    attr = {
+        ATTR_START_TIME: dt_util.as_local(e.start_time).isoformat(),
+        ATTR_END_TIME: dt_util.as_local(e.end_time).isoformat(),
+    }
+    if price_value is not None:
+        attr[localized_attr_name] = price_value
+    # Only add is_forecast if the Marketprice has this attribute
+    if hasattr(e, "is_forecast"):
+        attr[ATTR_IS_FORECAST] = e.is_forecast
+    return attr
 
 
 async def async_setup_entry(hass, config_entry, async_add_entities):
@@ -68,11 +82,7 @@ class EpexSpotMarketPriceSensorEntity(EpexSpotEntity, SensorEntity):
     @property
     def extra_state_attributes(self):
         data = [
-            {
-                ATTR_START_TIME: dt_util.as_local(e.start_time).isoformat(),
-                ATTR_END_TIME: dt_util.as_local(e.end_time).isoformat(),
-                self._localized.attr_name_per_kwh: e.market_price_per_kwh,
-            }
+            _build_forecast_attrs(e, self._localized.attr_name_per_kwh, e.market_price_per_kwh)
             for e in self._source.marketdata
         ]
 
@@ -106,13 +116,10 @@ class EpexSpotTotalPriceSensorEntity(EpexSpotEntity, SensorEntity):
     @property
     def extra_state_attributes(self):
         data = [
-            {
-                ATTR_START_TIME: dt_util.as_local(e.start_time).isoformat(),
-                ATTR_END_TIME: dt_util.as_local(e.end_time).isoformat(),
-                self._localized.attr_name_per_kwh: self._source.to_total_price(
-                    e.market_price_per_kwh
-                ),
-            }
+            _build_forecast_attrs(
+                e, self._localized.attr_name_per_kwh,
+                self._source.to_total_price(e.market_price_per_kwh)
+            )
             for e in self._source.marketdata
         ]
 
@@ -241,11 +248,7 @@ class EpexSpotRankSensorEntity(EpexSpotEntity, SensorEntity):
             e.market_price_per_kwh for e in self._source.sorted_marketdata_today
         ]
         data = [
-            {
-                ATTR_START_TIME: dt_util.as_local(e.start_time).isoformat(),
-                ATTR_END_TIME: dt_util.as_local(e.end_time).isoformat(),
-                ATTR_RANK: sorted_prices.index(e.market_price_per_kwh),
-            }
+            _build_forecast_attrs(e, ATTR_RANK, sorted_prices.index(e.market_price_per_kwh))
             for e in self._source.sorted_marketdata_today
         ]
 
@@ -278,12 +281,10 @@ class EpexSpotQuantileSensorEntity(EpexSpotEntity, SensorEntity):
         min_price = self._source.sorted_marketdata_today[0].market_price_per_kwh
         max_price = self._source.sorted_marketdata_today[-1].market_price_per_kwh
         data = [
-            {
-                ATTR_START_TIME: dt_util.as_local(e.start_time).isoformat(),
-                ATTR_END_TIME: dt_util.as_local(e.end_time).isoformat(),
-                ATTR_QUANTILE: (e.market_price_per_kwh - min_price)
-                / (max_price - min_price),
-            }
+            _build_forecast_attrs(
+                e, ATTR_QUANTILE,
+                (e.market_price_per_kwh - min_price) / (max_price - min_price)
+            )
             for e in self._source.sorted_marketdata_today
         ]
 
@@ -312,11 +313,12 @@ class EpexSpotLowestPriceSensorEntity(EpexSpotEntity, SensorEntity):
 
     @property
     def extra_state_attributes(self):
-        min = self._source.sorted_marketdata_today[0]
+        min_entry = self._source.sorted_marketdata_today[0]
         return {
-            ATTR_START_TIME: dt_util.as_local(min.start_time).isoformat(),
-            ATTR_END_TIME: dt_util.as_local(min.end_time).isoformat(),
+            ATTR_START_TIME: dt_util.as_local(min_entry.start_time).isoformat(),
+            ATTR_END_TIME: dt_util.as_local(min_entry.end_time).isoformat(),
             self._localized.attr_name_per_kwh: self.native_value,
+            **({ATTR_IS_FORECAST: min_entry.is_forecast} if hasattr(min_entry, "is_forecast") else {}),
         }
 
 
@@ -342,11 +344,12 @@ class EpexSpotHighestPriceSensorEntity(EpexSpotEntity, SensorEntity):
 
     @property
     def extra_state_attributes(self):
-        max = self._source.sorted_marketdata_today[-1]
+        max_entry = self._source.sorted_marketdata_today[-1]
         return {
-            ATTR_START_TIME: dt_util.as_local(max.start_time).isoformat(),
-            ATTR_END_TIME: dt_util.as_local(max.end_time).isoformat(),
+            ATTR_START_TIME: dt_util.as_local(max_entry.start_time).isoformat(),
+            ATTR_END_TIME: dt_util.as_local(max_entry.end_time).isoformat(),
             self._localized.attr_name_per_kwh: self.native_value,
+            **({ATTR_IS_FORECAST: max_entry.is_forecast} if hasattr(max_entry, "is_forecast") else {}),
         }
 
 
