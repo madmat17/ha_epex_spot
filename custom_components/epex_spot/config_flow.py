@@ -20,10 +20,12 @@ from .const import (
     CONF_SOURCE_ENERGYFORECAST,
     CONF_SOURCE_ENERGYCHARTS,
     CONF_SOURCE_HOFER_GRUENSTROM,
+    CONF_SOURCE_EPEXPREDICTOR,
     CONF_SURCHARGE_ABS,
     CONF_SURCHARGE_PERC,
     CONF_TAX,
     CONF_TOKEN,
+    CONF_SERVER_URL,
     CONF_DURATION,
     CONFIG_VERSION,
     DEFAULT_DURATION,
@@ -31,6 +33,7 @@ from .const import (
     DEFAULT_SURCHARGE_PERC,
     DEFAULT_TAX,
     DOMAIN,
+    EPEXPREDICTOR_PUBLIC_URL,
 )
 from .EPEXSpot import (
     SMARD,
@@ -41,6 +44,7 @@ from .EPEXSpot import (
     ENTSOE,
     EnergyCharts,
     HoferGruenstrom,
+    EpexPredictor,
 )
 
 CONF_SOURCE_LIST = (
@@ -52,6 +56,7 @@ CONF_SOURCE_LIST = (
     CONF_SOURCE_ENERGYFORECAST,
     CONF_SOURCE_ENERGYCHARTS,
     CONF_SOURCE_HOFER_GRUENSTROM,
+    CONF_SOURCE_EPEXPREDICTOR,
 )
 
 
@@ -88,6 +93,10 @@ class EpexSpotConfigFlow(ConfigFlow, domain=DOMAIN):  # type: ignore
     async def async_step_source(self, user_input=None):
         self._source_name = user_input[CONF_SOURCE]
 
+        # EpexPredictor requires an additional server URL step
+        if self._source_name == CONF_SOURCE_EPEXPREDICTOR:
+            return await self.async_step_epexpredictor_url()
+            
         areas, durations, requires_token = getParametersForSource(self._source_name)
 
         data_schema = (
@@ -118,6 +127,25 @@ class EpexSpotConfigFlow(ConfigFlow, domain=DOMAIN):  # type: ignore
             description_placeholders=description_placeholders,
         )
 
+    async def async_step_epexpredictor_url(self, user_input=None):
+        """Ask user for server URL: public or custom."""
+        if user_input is not None:
+            self._server_url = user_input[CONF_SERVER_URL].strip().rstrip("/")
+            # Proceed to market area selection
+            return await self.async_step_market_area()
+        data_schema = vol.Schema(
+            {
+                vol.Required(CONF_SERVER_URL, default=EPEXPREDICTOR_PUBLIC_URL): str,
+            }
+        )
+        return self.async_show_form(
+            step_id="epexpredictor_url",
+            data_schema=data_schema,
+            description_placeholders={
+                "hint": f"Default: {EPEXPREDICTOR_PUBLIC_URL}"
+            },
+        )
+    
     async def async_step_market_area(self, user_input=None):
         if user_input is not None:
             # create an entry for this configuration
@@ -129,6 +157,11 @@ class EpexSpotConfigFlow(ConfigFlow, domain=DOMAIN):  # type: ignore
             self._abort_if_unique_id_configured()
 
             data = {CONF_SOURCE: self._source_name, CONF_MARKET_AREA: market_area}
+
+            # Store server URL for EpexPredictor
+            if self._source_name == CONF_SOURCE_EPEXPREDICTOR:
+                data[CONF_SERVER_URL] = self._server_url
+            
             if CONF_TOKEN in user_input:
                 data[CONF_TOKEN] = user_input[CONF_TOKEN]
             options = {CONF_DURATION: DEFAULT_DURATION}
@@ -140,6 +173,25 @@ class EpexSpotConfigFlow(ConfigFlow, domain=DOMAIN):  # type: ignore
                 data=data,
                 options=options,
             )
+
+        	
+        # For EpexPredictor, show market areas and duration
+        if self._source_name == CONF_SOURCE_EPEXPREDICTOR:
+            areas, durations, _ = getParametersForSource(self._source_name)
+            data_schema = vol.Schema(
+                {
+                    vol.Required(CONF_MARKET_AREA): vol.In(areas),
+                    vol.Required(CONF_DURATION): vol.All(
+                        vol.Coerce(int), vol.In(durations)
+                    ),
+                }
+            )
+
+            return self.async_show_form(
+                step_id="market_area",
+                data_schema=data_schema,
+            )
+
         return None
 
     @staticmethod
@@ -250,6 +302,12 @@ def getParametersForSource(
         return (
             HoferGruenstrom.HoferGruenstrom.MARKET_AREAS,
             HoferGruenstrom.HoferGruenstrom.SUPPORTED_DURATIONS,
+            False,
+        )
+    if source_name == CONF_SOURCE_EPEXPREDICTOR:
+        return (
+            sorted(EpexPredictor.EpexPredictor.MARKET_AREAS),
+            EpexPredictor.EpexPredictor.SUPPORTED_DURATIONS,
             False,
         )
 
