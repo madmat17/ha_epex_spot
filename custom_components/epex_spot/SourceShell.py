@@ -25,15 +25,18 @@ from custom_components.epex_spot.const import (
     CONF_SOURCE_SMARTENERGY,
     CONF_SOURCE_TIBBER,
     CONF_SOURCE_HOFER_GRUENSTROM,
+    CONF_SOURCE_EPEXPREDICTOR,
     CONF_SURCHARGE_ABS,
     CONF_SURCHARGE_PERC,
     CONF_TAX,
     CONF_TOKEN,
+    CONF_SERVER_URL,
     DEFAULT_DURATION,
     DEFAULT_SURCHARGE_ABS,
     DEFAULT_SURCHARGE_PERC,
     DEFAULT_TAX,
     EMPTY_EXTREME_PRICE_INTERVAL_RESP,
+    EPEXPREDICTOR_PUBLIC_URL,
 )
 from custom_components.epex_spot.EPEXSpot import (
     SMARD,
@@ -44,6 +47,7 @@ from custom_components.epex_spot.EPEXSpot import (
     ENTSOE,
     EnergyCharts,
     HoferGruenstrom,
+    EpexPredictor,
 )
 from .extreme_price_interval import find_extreme_price_interval, get_start_times
 
@@ -108,6 +112,16 @@ class SourceShell:
             self._source = HoferGruenstrom.HoferGruenstrom(
                 market_area=config_entry.data[CONF_MARKET_AREA],
                 duration=config_entry.options.get(CONF_DURATION, DEFAULT_DURATION),
+                session=session,
+            )
+        elif config_entry.data[CONF_SOURCE] == CONF_SOURCE_EPEXPREDICTOR:
+            server_url = config_entry.data.get(
+                CONF_SERVER_URL, EPEXPREDICTOR_PUBLIC_URL
+            )
+            self._source = EpexPredictor.EpexPredictor(
+                market_area=config_entry.data[CONF_MARKET_AREA],
+                duration=config_entry.options.get(CONF_DURATION, DEFAULT_DURATION),
+                server_url=server_url,
                 session=session,
             )
         else:
